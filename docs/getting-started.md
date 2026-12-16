@@ -33,42 +33,116 @@ an `app.*` capability.** An MCP server is for reading. The conventions for MCP t
   the app channel switched on (`"protocol": true` in the workspace's `skaile.preview.json`, where its
   `id` is the app's `appId`). It connects over the app channel and registers its `app.*`
   capabilities, and the agent can read what it shows.
+- **The agent's own dev server as a protocol app.** `"protocol": true` also works on an app declared
+  with `"kind": "agent-port"`: the dev server the agent runs in its own container, on the session's
+  dev port (`appPort` must equal that port). No preview container is built for it; the preview shows
+  the dev server, and the app connects over the app channel like any other. It needs a deployment with
+  agent dev ports switched on, which not every deployment has. Give it a `devCommand` so a Start and
+  every wake of the session start the dev server; the platform then sets `PORT` and
+  `SKAILE_PREVIEW_BASE` (the path the app is served under). A server the agent starts by hand gets
+  neither, so the agent sets both, and the server must listen on `0.0.0.0`.
 - **Writes that need consent, as `app.*` capabilities.** A capability declared with
   `requiresApproval: true`, and optionally an `effectClass` (`routine`, `external`, `privileged` or
   `never`), runs only after the user approves it on a card; the user can grant it standing approval for
-  the session (except for `never`, which asks every time), and every call is audited. This works today over the browser app channel, so the
-  capability exists while the app is open in the session. The vue-tsm adapter (see the
-  [root README](../README.md)) works this way: it fills in and saves an app's forms, and runs the
-  app's view actions, as `app.*` capabilities, with approval on the actions that need it.
+  the session (except for `never`, which asks every time), and every call is audited. Over the browser
+  app channel the capability exists while the app is open in the session; over the
+  [server-side connection](#server-side-app-connection) it exists with no tab open. The vue-tsm
+  adapter (see the [root README](../README.md)) works this way: it fills in and saves an app's forms,
+  and runs the app's view actions, as `app.*` capabilities, with approval on the actions that need it.
+- **Whether the app is connected, as the agent sees it.** `platform.list_previews` gives every
+  running app declared with `"protocol": true` a `connection` field
+  (`{ state, reason?, retryable?, since, transport }`), so an agent can check an integration end to
+  end without asking the user. The `state` is one of:
+
+  | `state` | Meaning |
+  |---|---|
+  | `connected` | The app is connected and answers its `app.*` capabilities |
+  | `no_ticket` | The platform has seen no connection attempt: no tab has the app open, or the app loaded but never said it was ready (the platform cannot tell these apart) |
+  | `ticket_unused` | A tab asked for a connection ticket and no socket used it yet; `reason` says when it expired unused |
+  | `refused` | The last attempt was refused; `reason` says why. `retryable: true`: the app retries by itself; `false`: it gave up until the tab reloads; absent: the platform cannot tell |
+  | `closed` | The connection ended; `reason` says why |
+
+  It describes the one live viewer of the app in the session (the last tab to connect). `transport`
+  is `browser`, or `server` when the app is reached through a server-side registration, which then
+  counts as `connected` whatever the browser tab does. Reloading the app's preview tab usually
+  reconnects a browser app. Inside the app, the client's own status (`getSnapshot().status.state` on
+  the core client) reads `idle` before `start()`, `standalone` when the app is not embedded in
+  Skaile, and `connecting`, `connected`, `reconnecting`, `error` (with a `message`) or `closed`
+  otherwise.
 - **The app's own token through the preview.** The preview proxy drops the `Authorization` header and
   cookies of requests to the app. A client sends the app's own bearer token as
   `X-Skaile-Preview-Authorization: Bearer <token>` instead, and the app's backend reads that header
   when `Authorization` is absent. A real `Authorization` header always wins.
 - **Handing work to the agent, and the signed-in user.** Since `@skaile/workspaces` 10.17.0 an app
   can ask the agent to act now with `app.requestAgentTurn({ text, context })`: the platform starts a
-  turn with the text as the signed-in user's own message, marked as sent through the app, or refuses
-  it with a reason (`viewer`, `rate_limited` with `retryAfterMs`, `not_declared`). The app reads the
-  signed-in user as `app.user` (`userId`, `displayName`, `sessionRole`) and hears a change through
-  `onUserChange`. Every JavaScript adapter surfaces both (`requestAgentTurn` and `user` on the core
-  client, a hook in React, a signal in Angular, a composable in Vue). A platform that does not answer
-  `turn_request` yet never answers, so the call rejects with `timeout` after 10 s, and it leaves
-  `displayName` and `sessionRole` out. Handle the rejection: show the reason, offer a retry. For a
-  note the agent should read later rather than now, report it in the view state instead.
+  turn with the text as the signed-in user's own message, shown in the chat as theirs and marked
+  "via app" with the app's name (the name the platform has for the app, not one the app picks).
+  `context` (JSON, at most 10,000 characters once serialised) reaches the agent as untrusted data
+  beside the message, never as part of it. Only a session Owner or User can start a turn, checked on
+  every request, and an app may start at most five a minute for one person in one session. The call
+  resolves once the turn started, or rejects with an `AppTurnRefusedError` whose `reason` says why:
+  `viewer` (the user may only read the session), `rate_limited` (with `retryAfterMs`), `not_declared`
+  (an app bound to a manifest installed from the organization's app catalog cannot start turns yet),
+  or another reason the platform adds (such as `invalid` or `too_large`); treat an unknown one as a
+  refusal. The SDK adds
+  its own: `not_connected` (not embedded), `disconnected`, `timeout` and `closed`. The app reads the
+  signed-in user as `app.user`: `userId`, `displayName` and `sessionRole` (`Owner`, `User` or
+  `Viewer`), and nothing else about them; it is `undefined` before the handshake and while
+  reconnecting, and `onUserChange` hears every change. Every JavaScript adapter surfaces both
+  (`requestAgentTurn` and `user` on the core client, a hook in React, a signal in Angular, a
+  composable in Vue). A platform that does not answer `turn_request` yet never answers, so the call
+  rejects with `timeout` after 10 s, and it leaves `displayName` and `sessionRole` out. Handle the
+  rejection: show the reason, offer a retry. A turn request is not an app event: the pinned app SDK
+  has no call for a note the agent reads later without starting a turn, so report such a note in the
+  view state instead.
 - **An MCP server for reads and queries.** Add the app's MCP server in Skaile by hand, like any other
   remote MCP server. Its tools describe themselves with Skaile action metadata in `_meta`
   ([MCP conventions](mcp-conventions.md)). `skailify-check-mcp` checks that metadata; **the
   platform does not enforce it**, and it applies no approval to MCP tool calls.
 
+### Server-side app connection
+
+An app's backend can provide `app.*` capabilities with no preview and no browser tab open. A project
+owner registers it in the project's settings (**Security**, **Server-side apps**), or an organization
+owner does for every project of the organization (organization settings); in Skaile, Cmd+K "Register
+a server-side app" does the same. The owner gives an app id (1 to 32 lowercase letters, digits or
+hyphens), a name and the backend's https endpoint, and the platform shows a signing secret once: store it as a secret of the backend. From then on the platform calls the
+endpoint; the backend never calls the platform. The capabilities appear in every session of that
+project or organization and take the same approval cards, grants and audit as a browser app's.
+**Fetch capabilities** picks up a changed declaration, and **Revoke** removes the capabilities from
+live sessions at once.
+
+Every call is an HTTPS `POST` with a JSON body. The backend:
+
+1. **Verifies the request.** Read the raw body, then compare `X-Skailify-Signature: v1=<hex>` with
+   `v1=` + hex `HMAC-SHA256(secret, "<X-Skailify-Timestamp>.<raw body>")` in constant time, and refuse
+   a timestamp (Unix seconds) more than 300 seconds from your clock. `X-Skailify-Registration` names
+   the registration, for a backend that serves several.
+2. **Answers `describe`.** For `{ "type": "describe" }` it answers `{ "capabilities": [ … ] }`, at most
+   32, with the fields a browser app registers: `name` (the local `app.<sector>.<verb>`),
+   `description`, `inputSchema` (JSON Schema), `kind`, `requiresApproval` and `effectClass`. The
+   platform asks when the app is registered and when an owner fetches the capabilities again.
+3. **Answers `capability_invoked`.** The body is
+   `{ type, callId, name, input, invokedBy, principal, sessionId, projectId, organizationId }`, with the
+   local `name`. Answer with the JSON result, or `{ "error": "<message>" }`, within the capability
+   timeout (about 28 s) and under 1 MiB.
+4. **Refuses what it cannot attribute.** When the action acts for a person, refuse unless
+   `principal.kind` is `human`, and apply the app's own per-user rules to `principal.userId`.
+
+The platform calls only https endpoints, follows no redirects, and refuses an endpoint that resolves
+to a private, loopback or link-local address. Give the backend its own app id (`shop` for the UI,
+`shop-server` for the backend, say): under a shared id, whichever connects first in a session holds
+it, and the other is refused there. Grants never carry over between the two. The server-side
+connection only answers capabilities: it has no `requestAgentTurn`, no view state and no `app.user`;
+the person behind a call is in `principal`.
+
 ### Not yet
 
-- **Hosting the app outside a preview.** An app served from its own origin cannot yet be embedded in a
-  session; it has to run in a Skaile preview.
+- **Hosting the app's UI outside a preview.** An app served from its own origin cannot yet be
+  embedded in a session; its UI has to run in a Skaile preview. Its backend can connect without one
+  (above).
 - **Importing the manifest.** The platform does not read `/.well-known/skailify.json` yet. Register the
   MCP server, and declare the app, by hand.
-- **A server-side app connection.** Today an app's `app.*` capabilities come from the browser, so they
-  exist only while the app is open. A planned server-side connection lets the app's backend provide
-  them without an open browser tab. It adds a transport, not a new consent model: the same
-  declarations, cards, grants and audit apply. Writes need not wait for it.
 - **Single sign-on into the app.** A user is not yet signed in to the app with their Skaile identity.
   The app keeps its own login, and its backend calls carry the app's own token (see above).
 

@@ -102,7 +102,10 @@ Run each of these and report exactly which you ran and what happened.
    `bunx -p @skaile/workspaces@<version> skailify-check-mcp --strict <url>` (exit 0).
 3. The app's own type-check and build pass, and the app works as before when the adapter is not
    connected.
-4. In a Skaile session: <what to try end to end, and what the agent should see>.
+4. In a Skaile session: <what to try end to end, and what the agent should see>. <frontend> Before
+   that, the agent can check that the app connected without asking the user: `platform.list_previews`
+   shows the app's `connection.state` (`connected`, or why not; see
+   [Getting started](<path to>/docs/getting-started.md#what-works-today)).
 
 ## Known limits
 

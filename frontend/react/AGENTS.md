@@ -175,8 +175,8 @@ Run each of these and report exactly which you ran and what happened.
 ## Known limits
 
 - Actions come from the browser: they exist only while the app is open in the session and their
-  component is mounted. A server-side connection, so a backend can offer them without an open tab, is
-  planned on the platform side.
+  component is mounted. For actions without an open tab, register the app's backend as a server-side
+  app ([Getting started](../../docs/getting-started.md#server-side-app-connection)).
 - Settling waits for the next rendered frame and for every mounted view to stop loading. Data an app
   fetches without telling `useAgentView` is not waited for.
 - `useAgentView`, `useAgentState` and the action declaration are compared as JSON on every render:

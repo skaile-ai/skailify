@@ -222,8 +222,8 @@ Run each of these, and report exactly which ones you ran and what happened.
 ## Known limits
 
 - Actions come from the browser: they exist only while the app is open in the session and their
-  component or service lives. A server-side connection, so a backend can offer them without an open
-  tab, is planned on the platform side.
+  component or service lives. For actions without an open tab, register the app's backend as a
+  server-side app ([Getting started](../../docs/getting-started.md#server-side-app-connection)).
 - Settling waits for Angular to become stable (at most a second), the next frame, and every view to
   stop loading. Data an app fetches without telling `injectAgentView` is not waited for. The
   adapter's connection and timers run outside the Angular zone and the handlers inside it, so with

@@ -18,9 +18,9 @@ So:
 
 - **Writes that need the user's consent are `app.*` capabilities**, registered over the app channel
   with `requiresApproval: true` (see [Getting started](getting-started.md#how-an-app-talks-to-skaile)).
-  That works today from the app's browser UI. A planned server-side connection will let the app's
-  backend provide the same capabilities without an open browser tab, with the same approval, grants
-  and audit; it is a second transport, not a reason to put writes on MCP meanwhile.
+  That works from the app's browser UI, and from the app's backend through the
+  [server-side app connection](getting-started.md#server-side-app-connection), which provides the
+  same capabilities without an open browser tab, with the same approval, grants and audit.
 - **Write tools on an MCP server are off by default** in an adapter, and turned on only by an explicit
   opt-in in the app's configuration, for tests or trusted automation. A server that serves them is
   responsible for them: nothing on the platform side asks the user first.

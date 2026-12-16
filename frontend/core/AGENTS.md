@@ -162,6 +162,8 @@ Run each of these and report exactly which you ran and what happened.
 
 ## Known limits
 
-- Actions come from the browser: they exist only while the page is open in the session.
+- Actions come from the browser: they exist only while the page is open in the session. For actions
+  without an open tab, register the app's backend as a server-side app
+  ([Getting started](../../docs/getting-started.md#server-side-app-connection)).
 - Settling waits for the next rendered frame and for every registered view to stop loading. Data the
   app fetches without saying `loading: true` is not waited for.
